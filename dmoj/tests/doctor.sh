@@ -1,6 +1,7 @@
 #!/bin/bash
 # Runs a copy of scripts/doctor against a fake docker and a real local HTTP
-# server, so the nginx check is exercised without the stack.
+# server, so the nginx check and the wsevent post port check from bridged are
+# exercised without the stack.
 # Usage: bash tests/doctor.sh   (from anywhere; exits non-zero if any case fails)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BASE=$(mktemp -d)
@@ -38,7 +39,8 @@ for _ in $(seq 50); do
 done
 
 # Runs the copied doctor. PORT_OUT is what the fake `compose port` prints;
-# FAIL_PORT makes it fail like a stopped service; the fake site container has
+# FAIL_PORT makes it fail like a stopped service; FAIL_BRIDGED_WS makes the
+# connection from bridged to wsevent:15101 fail; the fake site container has
 # HOST=$SITE_HOSTNAME unless the caller overrides it. Sets $STATUS and $TMP/out.
 run_doctor() {
     TMP=$(mktemp -d -p "$BASE")
@@ -51,6 +53,9 @@ case "$*" in
     "compose config --services") echo nginx ;;
     "compose ps"*) echo running ;;
     "compose exec -T site printenv HOST") printf '%s' "$SITE_ENV_HOST" ;;
+    "compose exec -T bridged bash -c echo > /dev/tcp/wsevent/15101")
+        [ -z "$FAIL_BRIDGED_WS" ] || { echo "Connection refused" >&2; exit 1; }
+        ;;
     "compose port nginx 80")
         [ -z "$FAIL_PORT" ] || exit 1
         printf '%s\n' "$PORT_OUT"
@@ -97,5 +102,15 @@ if [ "$STATUS" -eq 0 ] && has_out "✓ nginx responds on 127.0.0.1:$PORT"; then 
 NAME="empty HOST sends no Host header"
 SITE_ENV_HOST='' PORT_OUT="127.0.0.1:$PORT" run_doctor
 if [ "$STATUS" -eq 1 ] && has_out "✗ nginx responds on 127.0.0.1:$PORT"; then pass "$NAME"; else fail "$NAME"; fi
+
+NAME="wsevent post port reachable from bridged passes"
+PORT_OUT="127.0.0.1:$PORT" run_doctor
+if [ "$STATUS" -eq 0 ] && has_out "✓ wsevent post port (15101) from bridged"; then pass "$NAME"; else fail "$NAME"; fi
+
+NAME="post port unreachable from bridged fails although site reaches it"
+FAIL_BRIDGED_WS=1 PORT_OUT="127.0.0.1:$PORT" run_doctor
+if [ "$STATUS" -eq 1 ] && grep -qxF -- "✓ wsevent post port (15101)" "$TMP/out" \
+    && has_out "✗ wsevent post port (15101) from bridged" \
+    && has_out "✓ texoid responds"; then pass "$NAME"; else fail "$NAME"; fi
 
 exit $RESULT

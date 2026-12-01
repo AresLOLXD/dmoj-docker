@@ -86,6 +86,8 @@ echo "== wsevent =="
 check "wsevent get port (15100)" docker compose exec -T $COMPOSE_EXEC_FLAGS site bash -c "echo > /dev/tcp/wsevent/15100"
 check "wsevent post port (15101)" docker compose exec -T $COMPOSE_EXEC_FLAGS site bash -c "echo > /dev/tcp/wsevent/15101"
 check "wsevent http port (15102)" docker compose exec -T $COMPOSE_EXEC_FLAGS site bash -c "echo > /dev/tcp/wsevent/15102"
+# site is on both of wsevent's networks, bridged is not: only this one proves bridged can post events.
+check "wsevent post port (15101) from bridged" docker compose exec -T $COMPOSE_EXEC_FLAGS bridged bash -c "echo > /dev/tcp/wsevent/15101"
 
 echo ""
 echo "== Rendering services =="
